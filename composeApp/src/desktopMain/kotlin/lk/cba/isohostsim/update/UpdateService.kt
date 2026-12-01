@@ -210,12 +210,8 @@ object UpdateService {
     // ---------------------------------------------------------------- Linux
 
     private fun startLinuxInstall(pkg: File, kind: PackageKind, launcher: File, pid: Long, dir: File, log: File) {
-        val q = { s: String -> "'" + s.replace("'", "'\\''") + "'" }
-        val install = when (kind) {
-            // pkexec shows the desktop's password prompt; dnf/apt treat a newer local package as an upgrade.
-            PackageKind.RPM -> "pkexec dnf install -y ${q(pkg.absolutePath)} || pkexec rpm -U ${q(pkg.absolutePath)}"
-            else -> "pkexec apt-get install -y ${q(pkg.absolutePath)}"
-        }
+        // The launcher is <install dir>/bin/<name>.
+        val install = linuxInstallCommand(pkg, kind, launcher.absoluteFile.parentFile.parentFile)
         val script = File(dir, "install-update.sh")
         script.writeText(
             """
@@ -223,7 +219,7 @@ object UpdateService {
             |# Written by POS Testing Platform to install an update. Safe to delete.
             |while kill -0 $pid 2>/dev/null; do sleep 1; done
             |$install
-            |nohup ${q(launcher.absolutePath)} >/dev/null 2>&1 &
+            |nohup ${shellQuote(launcher.absolutePath)} >/dev/null 2>&1 &
             |""".trimMargin(),
         )
         script.setExecutable(true)
@@ -232,6 +228,31 @@ object UpdateService {
             .redirectOutput(ProcessBuilder.Redirect.appendTo(log))
             .start()
     }
+
+    /**
+     * The command that installs a downloaded Linux package, behind a single password prompt.
+     * pkexec shows the desktop's prompt; dnf and apt treat a newer local package as an upgrade.
+     *
+     * RPM: the RPM jpackage builds removes the app menu entry in its uninstall script without
+     * checking for an upgrade. RPM runs the old package's uninstall script after the new package's
+     * install script, so an upgrade deletes the entry the new version has just added. Installing the
+     * entry again from the app's own .desktop file, after the upgrade, puts it back. Only the app's
+     * file sits directly in lib; the bundled runtime's .desktop files are in a subfolder.
+     *
+     * DEB runs the old package's prerm before the new postinst, so the entry survives as it is.
+     */
+    internal fun linuxInstallCommand(pkg: File, kind: PackageKind, installDir: File): String = when (kind) {
+        PackageKind.RPM -> {
+            val script = "dnf install -y \"\$1\" || rpm -U \"\$1\"; s=\$?; " +
+                "for f in \"\$2\"/lib/*.desktop; do [ -f \"\$f\" ] && xdg-desktop-menu install \"\$f\"; done; " +
+                "exit \$s"
+            "pkexec sh -c ${shellQuote(script)} sh ${shellQuote(pkg.absolutePath)} ${shellQuote(installDir.absolutePath)}"
+        }
+        else -> "pkexec apt-get install -y ${shellQuote(pkg.absolutePath)}"
+    }
+
+    /** Quotes a value for sh, so spaces and quotes in it stay part of one word. */
+    private fun shellQuote(value: String): String = "'" + value.replace("'", "'\\''") + "'"
 
     // ---------------------------------------------------------------- source access
 
