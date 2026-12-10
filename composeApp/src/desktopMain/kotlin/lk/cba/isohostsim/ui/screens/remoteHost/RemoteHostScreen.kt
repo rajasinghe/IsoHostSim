@@ -839,7 +839,8 @@ internal fun OverridesTab(
     // Declines and delays need a Terminal ID on a shared host; on this PC an empty one means every terminal.
     val generalTarget = if (local) terminal.ifBlank { ALL_TERMINALS } else terminal
     val canApply = generalTarget.isNotEmpty()
-    val current = if (!canApply) null else overrides.find { it.kind == "general" && it.tid == generalTarget }
+    // The presets act on the terminal's override for every message, not on targeted ones an agent set.
+    val current = if (!canApply) null else overrides.find { it.kind == "general" && it.tid == generalTarget && it.match == null }
     val setBy = if (local) null else name.trim().ifBlank { null }
 
     /** Runs one call to the host; a failure shows under the card it came from. */
@@ -1189,12 +1190,36 @@ private fun CustomOverrideForm(
     }
 }
 
-private fun describe(o: RemoteOverride): String = when {
-    o.kind == "rejectSettlement" -> "Settlement rejected with 95 (batch upload)"
-    o.noResponse == true -> "No response"
-    o.responseCode != null -> "Decline with F39 ${o.responseCode}" + (o.delaySeconds?.let { " after ${it}s" } ?: "")
-    o.delaySeconds != null -> "Normal reply after ${o.delaySeconds}s"
-    else -> "Normal reply"
+private fun describe(o: RemoteOverride): String {
+    if (o.kind == "rejectSettlement") return "Settlement rejected with 95 (batch upload)"
+    val delay = o.delaySeconds?.let { " after ${it}s" } ?: ""
+    val what = when {
+        o.noResponse == true -> "No response"
+        o.dropConnection == true -> "Connection closed without a reply$delay"
+        o.issuerAuthData != null || o.field55Hex != null || o.omitField55 == true ->
+            "Approve" + when {
+                o.issuerAuthData == "corrupt" -> " with a wrong tag 91 in F55"
+                o.issuerAuthData != null -> " with tag 91 = ${o.issuerAuthData}"
+                o.field55Hex != null -> " with a custom F55"
+                else -> " without F55"
+            } + delay
+        o.responseCode != null -> "Decline with F39 ${o.responseCode}$delay"
+        o.delaySeconds != null -> "Normal reply$delay"
+        else -> "Normal reply"
+    }
+    val corrupt = when (o.corruptReply) {
+        "stan" -> ", wrong STAN (F11)"
+        "amount" -> ", wrong amount (F4)"
+        "tid" -> ", wrong TID (F41)"
+        "mac" -> ", wrong MAC (F64)"
+        "bitmap" -> ", unreadable (broken bitmap)"
+        else -> ""
+    }
+    val scope = o.match?.let { m ->
+        listOfNotNull(m.mti, m.processingCode).joinToString(" / ").takeIf { it.isNotEmpty() }?.let { " · only $it" }
+    } ?: ""
+    val count = o.count?.let { " · next $it message" + (if (it == 1) "" else "s") } ?: ""
+    return what + corrupt + scope + count
 }
 
 private fun overrideMeta(o: RemoteOverride): String = listOfNotNull(

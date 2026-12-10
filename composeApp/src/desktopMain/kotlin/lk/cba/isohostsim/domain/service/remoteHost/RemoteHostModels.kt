@@ -75,6 +75,17 @@ data class RemoteOverride(
     val responseCode: String? = null,
     val delaySeconds: Int? = null,
     val noResponse: Boolean? = null,
+    /** Fault options a test agent can set through the host (see the host README, "Error scenarios"). */
+    val dropConnection: Boolean? = null,
+    /** Only messages with this MTI and/or processing code; null means every message from the terminal. */
+    val match: OverrideMatch? = null,
+    /** Messages it still applies to before it removes itself; null means until it expires. */
+    val count: Int? = null,
+    val issuerAuthData: String? = null,
+    val omitField55: Boolean? = null,
+    val field55Hex: String? = null,
+    /** "stan", "amount", "tid", "mac" or "bitmap". */
+    val corruptReply: String? = null,
     val setBy: String? = null,
     val note: String? = null,
     /** "mcp" when a test agent set it through the host's MCP endpoint; null when a tester did. */
@@ -87,6 +98,9 @@ data class RemoteOverride(
     /** When it ends; null on the local host means "until the host stops". */
     val expiresAt: String? = null,
 )
+
+@Serializable
+data class OverrideMatch(val mti: String? = null, val processingCode: String? = null)
 
 /** True when a test agent set this override through the host's MCP endpoint. */
 val RemoteOverride.byAgent: Boolean get() = source == "mcp"

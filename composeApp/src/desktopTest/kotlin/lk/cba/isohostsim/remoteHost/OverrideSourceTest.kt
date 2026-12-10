@@ -37,3 +37,21 @@ class OverrideSourceTest {
         assertEquals("agent via MCP", o.setByLabel)
     }
 }
+
+class OverrideFaultFieldsTest {
+    private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
+
+    @Test fun `reads targeted, counted fault overrides as the host sends them`() {
+        val o = json.decodeFromString<RemoteOverride>(
+            """{"id":"4","tid":"56160471","kind":"general","match":{"mti":"0200","processingCode":"000000"},"count":2,
+               "dropConnection":true,"corruptReply":"stan","issuerAuthData":"corrupt","source":"mcp","setBy":"MCP: bot",
+               "createdAt":"2026-12-10T04:00:00Z","expiresAt":"2026-12-10T04:30:00Z"}""",
+        )
+        assertEquals("0200", o.match?.mti)
+        assertEquals("000000", o.match?.processingCode)
+        assertEquals(2, o.count)
+        assertEquals(true, o.dropConnection)
+        assertEquals("stan", o.corruptReply)
+        assertEquals("corrupt", o.issuerAuthData)
+    }
+}
