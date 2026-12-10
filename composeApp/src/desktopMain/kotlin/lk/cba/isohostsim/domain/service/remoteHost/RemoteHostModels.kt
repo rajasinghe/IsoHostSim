@@ -77,6 +77,8 @@ data class RemoteOverride(
     val noResponse: Boolean? = null,
     val setBy: String? = null,
     val note: String? = null,
+    /** "mcp" when a test agent set it through the host's MCP endpoint; null when a tester did. */
+    val source: String? = null,
     /** Kept on the host but not applied: the terminal gets normal replies until it is resumed. */
     val paused: Boolean = false,
     val pausedChangedAt: String? = null,
@@ -85,6 +87,16 @@ data class RemoteOverride(
     /** When it ends; null on the local host means "until the host stops". */
     val expiresAt: String? = null,
 )
+
+/** True when a test agent set this override through the host's MCP endpoint. */
+val RemoteOverride.byAgent: Boolean get() = source == "mcp"
+
+/**
+ * Who set the override, for display. The host names agents "MCP: <agent>"; with the MCP badge
+ * beside it, the prefix is dropped so the row reads "Set by <agent> via MCP".
+ */
+val RemoteOverride.setByLabel: String?
+    get() = setBy?.let { if (byAgent) it.removePrefix("MCP:").trim().ifBlank { "agent" } + " via MCP" else it }
 
 @Serializable
 data class PauseRequest(val paused: Boolean, val by: String? = null)

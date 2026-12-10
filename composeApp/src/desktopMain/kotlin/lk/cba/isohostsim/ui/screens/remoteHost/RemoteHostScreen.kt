@@ -82,6 +82,8 @@ import lk.cba.isohostsim.domain.service.remoteHost.FilterPreset
 import lk.cba.isohostsim.domain.service.remoteHost.DEFAULT_OVERRIDE_PRESETS
 import lk.cba.isohostsim.domain.service.remoteHost.OverridePreset
 import lk.cba.isohostsim.domain.service.remoteHost.OverrideRequest
+import lk.cba.isohostsim.domain.service.remoteHost.byAgent
+import lk.cba.isohostsim.domain.service.remoteHost.setByLabel
 import lk.cba.isohostsim.domain.service.remoteHost.RemoteConnection
 import lk.cba.isohostsim.domain.service.remoteHost.RemoteHealth
 import lk.cba.isohostsim.domain.service.remoteHost.RemoteHostClient
@@ -956,7 +958,7 @@ internal fun OverridesTab(
                         Text(
                             listOfNotNull(
                                 if (it.paused) "Paused" else "On",
-                                it.setBy?.let { by -> "set by $by" },
+                                it.setByLabel?.let { by -> "set by $by" },
                                 until(it.expiresAt),
                             ).joinToString(" · "),
                             fontSize = 13.sp,
@@ -996,7 +998,7 @@ internal fun OverridesTab(
                     Tone.Warning,
                 )
                 settleRejectAll != null -> NoteBox(
-                    "It is also on for every terminal" + (settleRejectAll.setBy?.let { " (set by $it)" } ?: "") +
+                    "It is also on for every terminal" + (settleRejectAll.setByLabel?.let { " (set by $it)" } ?: "") +
                         ", so this terminal's settlement gets 95 even with this switch off.",
                     Tone.Warning,
                 )
@@ -1196,7 +1198,7 @@ private fun describe(o: RemoteOverride): String = when {
 }
 
 private fun overrideMeta(o: RemoteOverride): String = listOfNotNull(
-    o.setBy?.let { "Set by $it" },
+    o.setByLabel?.let { "Set by $it" },
     o.pausedChangedAt?.let { at ->
         (if (o.paused) "paused" else "resumed") + (o.pausedChangedBy?.let { " by $it" } ?: "") + " at ${dateTime(at)}"
     },
@@ -1228,6 +1230,7 @@ private fun OverrideRow(
             Text((o.note?.takeIf { o.kind == "general" }?.let { "$it: " } ?: "") + describe(o), fontSize = 14.sp)
             Text(overrideMeta(o), fontSize = 13.sp, color = posMuted())
         }
+        if (o.byAgent) StatusChip("MCP", Tone.Neutral, showDot = true)
         if (o.paused) StatusChip("Paused", Tone.Warning)
         if (mine) StatusChip("Yours", Tone.Accent)
         PauseButton(o, busy) { onPause() }
