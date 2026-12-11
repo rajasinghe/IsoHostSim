@@ -84,6 +84,7 @@ import lk.cba.isohostsim.domain.service.remoteHost.OverridePreset
 import lk.cba.isohostsim.domain.service.remoteHost.OverrideRequest
 import lk.cba.isohostsim.domain.service.remoteHost.byAgent
 import lk.cba.isohostsim.domain.service.remoteHost.setByLabel
+import lk.cba.isohostsim.domain.service.remoteHost.RemoteClaim
 import lk.cba.isohostsim.domain.service.remoteHost.RemoteConnection
 import lk.cba.isohostsim.domain.service.remoteHost.RemoteHealth
 import lk.cba.isohostsim.domain.service.remoteHost.RemoteHostClient
@@ -258,14 +259,21 @@ fun RemoteHostScreen() {
             RemoteTab.TRANSACTIONS -> transactionsTab(client)
             RemoteTab.LOGS -> logsTab(client)
             RemoteTab.OVERRIDES -> item {
-                OverridesTab(
-                    client,
-                    applied,
-                    settings.myName,
-                    settings.overridePresets,
-                    onMyName = { persist(settings.copy(myName = it)) },
-                    onPresets = { persist(settings.copy(overridePresets = it)) },
-                )
+                val claims by client.claims.collectAsState()
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    claims?.items?.find { it.tid == applied.tid }?.let { ClaimedNotice(it) }
+                    OverridesTab(
+                        client,
+                        applied,
+                        settings.myName,
+                        settings.overridePresets,
+                        onMyName = { persist(settings.copy(myName = it)) },
+                        onPresets = { persist(settings.copy(overridePresets = it)) },
+                    )
+                    claims?.let { page ->
+                        ClaimsSection(page.items, page.limits?.let { "${it.idleHours} hours after its last use, or at most ${it.maxHours} hours after it was claimed" }, applied.tid)
+                    }
+                }
             }
             RemoteTab.CONFIG -> item { HostConfigTab(client) }
         }
@@ -1260,6 +1268,62 @@ private fun OverrideRow(
         if (mine) StatusChip("Yours", Tone.Accent)
         PauseButton(o, busy) { onPause() }
         PosButton("Remove", onRemove, kind = PosButtonKind.Danger, enabled = !busy)
+    }
+}
+
+// ---------- claims ----------
+
+/** Shown above the overrides when the terminal being watched is claimed by a test agent. */
+@Composable
+private fun ClaimedNotice(c: RemoteClaim) = NoteBox(
+    "Test agent \"${c.owner}\" has claimed terminal ${c.tid} until ${dateTime(c.expiresAt)}. " +
+        "Overrides you set here change what the agent's tests see, so check with them first.",
+    Tone.Warning,
+)
+
+/**
+ * The TIDs test agents have claimed. Read-only on purpose: releasing a claim from here would take the
+ * terminal away from an agent in the middle of its tests. A claim ends when its agent releases it or
+ * when it expires.
+ */
+@Composable
+private fun ClaimsSection(claims: List<RemoteClaim>, limits: String?, watchedTid: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        SectionTitle(
+            "Terminals claimed by test agents",
+            "While a terminal is claimed, only that agent can change it through MCP. A claim ends when the agent releases it" +
+                (limits?.let { ", $it." } ?: " or it expires."),
+        )
+        if (claims.isEmpty()) {
+            NoteBox("No terminal is claimed by a test agent.")
+        } else {
+            PosCard(Modifier.fillMaxWidth(), padding = 0.dp) {
+                claims.forEachIndexed { i, c ->
+                    if (i > 0) Divider()
+                    ClaimRow(c, highlighted = c.tid == watchedTid)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ClaimRow(c: RemoteClaim, highlighted: Boolean) {
+    Row(
+        Modifier.fillMaxWidth().background(if (highlighted) posSunken() else MaterialTheme.colors.surface).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Text(c.tid, Modifier.width(110.dp), fontFamily = FontFamily.Monospace, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        Column(Modifier.weight(1f)) {
+            Text("Claimed by ${c.owner}", fontSize = 14.sp)
+            Text(
+                "Since ${dateTime(c.claimedAt)} · last used ${dateTime(c.lastUsedAt)} · ${until(c.expiresAt)}",
+                fontSize = 13.sp,
+                color = posMuted(),
+            )
+        }
+        StatusChip("MCP", Tone.Neutral, showDot = true)
     }
 }
 

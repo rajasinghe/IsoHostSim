@@ -112,6 +112,31 @@ val RemoteOverride.byAgent: Boolean get() = source == "mcp"
 val RemoteOverride.setByLabel: String?
     get() = setBy?.let { if (byAgent) it.removePrefix("MCP:").trim().ifBlank { "agent" } + " via MCP" else it }
 
+/**
+ * A test agent's claim on a terminal id. While it lasts, only that agent can set overrides for the
+ * TID through the host's MCP endpoint. Shown read-only: releasing one from here would pull the
+ * terminal out from under an agent mid-test, so a claim ends only when its agent releases it or it
+ * expires.
+ */
+@Serializable
+data class RemoteClaim(
+    val id: String,
+    val tid: String,
+    /** The agent name, as given in its MCP address. */
+    val owner: String,
+    val claimedAt: String,
+    val lastUsedAt: String,
+    val expiresAt: String,
+)
+
+/** How long a claim lasts: [idleHours] after its last use, and at most [maxHours] after it was claimed. */
+@Serializable
+data class ClaimLimits(val idleHours: Int, val maxHours: Int)
+
+/** GET /api/claims. */
+@Serializable
+data class ClaimsPage(val items: List<RemoteClaim> = emptyList(), val limits: ClaimLimits? = null)
+
 @Serializable
 data class PauseRequest(val paused: Boolean, val by: String? = null)
 

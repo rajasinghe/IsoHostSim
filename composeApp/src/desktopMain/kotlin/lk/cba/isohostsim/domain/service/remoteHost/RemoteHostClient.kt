@@ -84,13 +84,29 @@ class RemoteHostClient(baseUrl: String) : HostFeed {
     /** Cursor for the next older page of transactions, or null when everything is loaded. */
     override val olderTransactionsCursor: StateFlow<String?> = _olderTxns.asStateFlow()
 
+    private val _claims = MutableStateFlow<ClaimsPage?>(null)
+    /** Test agents' claims on TIDs, for every terminal. Null when the host has no claims (older hosts). */
+    val claims: StateFlow<ClaimsPage?> = _claims.asStateFlow()
+
     @Volatile var filter: TerminalFilter = TerminalFilter()
         private set
+
+    init {
+        // The stream only sends claim events for the watched TID, and expiries for other TIDs come
+        // with no event at all, so the whole list is refreshed now and then while connected.
+        scope.launch {
+            while (isActive) {
+                delay(CLAIMS_REFRESH_MS)
+                if (_connection.value == RemoteConnection.Live) refreshClaims()
+            }
+        }
+    }
 
     companion object {
         const val LIVE_TXN_CAP = 2000
         const val LIVE_LOG_CAP = 5000
         private const val PAGE = 200
+        private const val CLAIMS_REFRESH_MS = 30_000L
 
         /** Checks a URL before it is saved: returns the host's health, or throws with a readable reason. */
         suspend fun probe(url: String): RemoteHealth {
@@ -137,6 +153,7 @@ class RemoteHostClient(baseUrl: String) : HostFeed {
                 _health.value = fetchHealth()
                 _profile.value = ok(http.get("$baseUrl/api/profile"))
                 refreshOverrides()
+                refreshClaims()
                 http.webSocket(wsUrl) {
                     session = this
                     send(Frame.Text(subscribeMessage(filter)))
@@ -175,6 +192,7 @@ class RemoteHostClient(baseUrl: String) : HostFeed {
             "txn" -> msg["data"]?.let { d -> addTxns(listOf(json.decodeFromJsonElement(RemoteTxn.serializer(), d))) }
             "log" -> msg["data"]?.let { d -> addLogs(listOf(json.decodeFromJsonElement(RemoteLog.serializer(), d))) }
             "override" -> refreshOverrides()
+            "claim" -> refreshClaims()
             "gap" -> reloadHistory()
         }
     }
@@ -215,6 +233,20 @@ class RemoteHostClient(baseUrl: String) : HostFeed {
     suspend fun refreshOverrides() {
         val page: Page<RemoteOverride> = ok(http.get("$baseUrl/api/overrides"))
         _overrides.value = page.items
+    }
+
+    /**
+     * Reloads the claims. A host without claims (404) shows none; any other failure keeps the last
+     * list, since claims are only shown and must not break the stream.
+     */
+    suspend fun refreshClaims() {
+        try {
+            val response = http.get("$baseUrl/api/claims")
+            _claims.value = if (response.status.value == 404) null else ok<ClaimsPage>(response)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
     }
 
     override suspend fun setOverride(request: OverrideRequest): RemoteOverride {
